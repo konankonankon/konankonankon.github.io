@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quran Reader</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#14533c">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f7f4ec;--fg:#1d2b24;--card:#fff;--line:#e4e0d5;--soft:#6b7a70;--size:1}
+:root[data-theme=dark]{--bg:#0f1713;--fg:#e6eee9;--card:#18231d;--line:#2c3b33;--soft:#9db0a4;color-scheme:dark}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{position:sticky;top:0;background:#14533c;color:#fff;padding:12px 16px}
+h1{font-size:20px;margin:0 0 8px}
+select,input{box-sizing:border-box;width:100%;padding:10px;margin-top:6px;font-size:16px;border-radius:8px;border:0}
+main{padding:16px;max-width:720px;margin:auto}
+.ayah{background:var(--card);border-radius:12px;padding:16px;margin-bottom:12px}
+.ar{font-size:calc(28px*var(--size));line-height:2.1;text-align:right;font-family:"Amiri Quran","Traditional Arabic",serif}
+.tr{white-space:pre-line;font-size:calc(16px*var(--size));line-height:1.8;border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.num{font-size:13px;color:var(--soft)}
+button{padding:10px 16px;border:0;border-radius:8px;background:#14533c;color:#fff;font-size:16px}
+audio{display:block;width:100%;margin-top:10px}
+.mark{margin-top:10px}
+a{color:inherit}
+header{max-height:60vh;overflow:auto}
+summary{margin-top:8px;cursor:pointer}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.row button{background:#fff;color:#14533c;flex:1}
+#status{font-size:14px;margin-top:6px}
+select,input{background:var(--card);color:var(--fg)}
+</style>
+</head>
+<body>
+<header>
+<h1 data-t="title">Quran Reader</h1>
+<select id="surah" aria-label="Surah"></select>
+<select id="lang" aria-label="Language"></select>
+<select id="edition" aria-label="Translation or tafsir"></select>
+<input id="find" type="search" placeholder="Search this surah or ayah number" aria-label="Search">
+<details>
+<summary data-t="settings"></summary>
+<select id="ui" aria-label="Menu language"></select>
+<div class="row"><button id="theme" data-t="theme"></button><button id="minus" dir="ltr">A−</button><button id="plus" dir="ltr">A+</button></div>
+<div class="row"><button id="save" data-t="save"></button><button id="saveAll" data-t="saveAll"></button><button id="install" data-t="install" hidden></button></div>
+</details>
+<div class="row"><button id="go" data-t="go"></button></div>
+<div id="status" role="status"></div>
+</header>
+<main id="out" aria-live="polite">Loading…</main>
+<footer style="padding:16px;text-align:center;font-size:13px">Text and translations: <a href="https://alquran.cloud">AlQuran.cloud</a> and <a href="https://github.com/fawazahmed0/quran-api">fawazahmed0/quran-api</a>. Tafsir: <a href="https://github.com/spa5k/tafsir_api">spa5k/tafsir_api</a>. Recitation: Mishary Alafasy. Each translator is named in the translation list and keeps their copyright. <a href="https://alquran.cloud/contributors">Full credits</a></footer>
+<script>
+const API='https://api.alquran.cloud/v1';
+const MORE='https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1';
+const $=id=>document.getElementById(id);
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let editions=[],request=0;
+const KEYS=['title','settings','theme','save','saveAll','install','go','search','bookmark','bookmarked','loading','retry','fail','saving','saved','noaudio','savefail','translation','tafsir'];
+const UI={
+en:['English','Quran Reader','Settings','Dark / Light','Save this surah offline','Save whole Quran text offline','Install app','Go to bookmark','Search this surah or ayah number','☆ Bookmark','★ Bookmarked','Loading…','Try again','Could not load. Check your internet connection.','Saving…','Saved for offline reading.','Text saved. Audio could not be saved.','Could not save. Try again with internet.','Translation','Tafsir'],
+ar:['العربية','قارئ القرآن','الإعدادات','داكن / فاتح','حفظ هذه السورة دون إنترنت','حفظ نص القرآن كاملاً','تثبيت التطبيق','الذهاب إلى العلامة','ابحث في السورة أو برقم الآية','☆ علامة','★ محفوظة','جارٍ التحميل…','أعد المحاولة','تعذر التحميل. تحقق من الاتصال بالإنترنت.','جارٍ الحفظ…','تم الحفظ للقراءة دون إنترنت.','تم حفظ النص. تعذر حفظ الصوت.','تعذر الحفظ. حاول مع وجود إنترنت.','ترجمة','تفسير'],
+ckb:['کوردی (سۆرانی)','خوێنەری قورئان','ڕێکخستنەکان','تاریک / ڕووناک','ئەم سوورەتە بۆ بێ ئینتەرنێت پاشەکەوت بکە','هەموو دەقی قورئان پاشەکەوت بکە','دامەزراندنی بەرنامە','بڕۆ بۆ نیشانە','گەڕان لەم سوورەتە یان ژمارەی ئایەت','☆ نیشانە','★ نیشانکراوە','بارکردن…','دووبارە هەوڵبدەرەوە','بارنەبوو. هێڵی ئینتەرنێت بپشکنە.','پاشەکەوت دەکرێت…','بۆ خوێندنەوەی بێ ئینتەرنێت پاشەکەوت کرا.','دەق پاشەکەوت کرا. دەنگ پاشەکەوت نەکرا.','پاشەکەوت نەکرا. بە ئینتەرنێت هەوڵبدەرەوە.','وەرگێڕان','تەفسیر'],
+fa:['فارسی','قرآن‌خوان','تنظیمات','تیره / روشن','ذخیرهٔ این سوره برای آفلاین','ذخیرهٔ متن کامل قرآن','نصب برنامه','رفتن به نشانک','جستجو در سوره یا شمارهٔ آیه','☆ نشانک','★ نشان‌شده','در حال بارگیری…','تلاش دوباره','بارگیری نشد. اینترنت را بررسی کنید.','در حال ذخیره…','برای خواندن آفلاین ذخیره شد.','متن ذخیره شد. صدا ذخیره نشد.','ذخیره نشد. با اینترنت دوباره تلاش کنید.','ترجمه','تفسیر'],
+tr:['Türkçe','Kuran Okuyucu','Ayarlar','Koyu / Açık','Bu sureyi çevrimdışı kaydet','Tüm Kuran metnini kaydet','Uygulamayı yükle','Yer imine git','Surede veya ayet numarasıyla ara','☆ Yer imi','★ İşaretlendi','Yükleniyor…','Tekrar dene','Yüklenemedi. İnternet bağlantınızı kontrol edin.','Kaydediliyor…','Çevrimdışı okuma için kaydedildi.','Metin kaydedildi. Ses kaydedilemedi.','Kaydedilemedi. İnternetle tekrar deneyin.','Meal','Tefsir'],
+ur:['اردو','قرآن ریڈر','ترتیبات','گہرا / ہلکا','یہ سورت آف لائن محفوظ کریں','پورے قرآن کا متن محفوظ کریں','ایپ انسٹال کریں','بک مارک پر جائیں','سورت میں یا آیت نمبر سے تلاش کریں','☆ بک مارک','★ محفوظ نشان','لوڈ ہو رہا ہے…','دوبارہ کوشش کریں','لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کریں۔','محفوظ ہو رہا ہے…','آف لائن پڑھنے کے لیے محفوظ ہو گیا۔','متن محفوظ ہوا۔ آواز محفوظ نہ ہو سکی۔','محفوظ نہ ہو سکا۔ انٹرنیٹ کے ساتھ دوبارہ کوشش کریں۔','ترجمہ','تفسیر'],
+fr:['Français','Lecteur du Coran','Réglages','Sombre / Clair','Enregistrer cette sourate hors ligne','Enregistrer tout le texte du Coran',"Installer l'application",'Aller au signet','Chercher dans la sourate ou par numéro','☆ Signet','★ Marqué','Chargement…','Réessayer','Échec du chargement. Vérifiez votre connexion.','Enregistrement…','Enregistré pour la lecture hors ligne.',"Texte enregistré. L'audio n'a pas pu l'être.",'Échec. Réessayez avec internet.','Traduction','Tafsir'],
+es:['Español','Lector del Corán','Ajustes','Oscuro / Claro','Guardar esta sura sin conexión','Guardar todo el texto del Corán','Instalar la aplicación','Ir al marcador','Buscar en la sura o por número','☆ Marcador','★ Marcado','Cargando…','Reintentar','No se pudo cargar. Revisa tu conexión.','Guardando…','Guardado para leer sin conexión.','Texto guardado. No se pudo guardar el audio.','No se pudo guardar. Reinténtalo con internet.','Traducción','Tafsir'],
+id:['Bahasa Indonesia','Pembaca Al-Quran','Pengaturan','Gelap / Terang','Simpan surah ini untuk offline','Simpan seluruh teks Al-Quran','Pasang aplikasi','Ke penanda','Cari di surah atau nomor ayat','☆ Tandai','★ Ditandai','Memuat…','Coba lagi','Gagal memuat. Periksa koneksi internet.','Menyimpan…','Tersimpan untuk dibaca offline.','Teks tersimpan. Audio gagal disimpan.','Gagal menyimpan. Coba lagi dengan internet.','Terjemahan','Tafsir']};
+let ui='en';
+const t=k=>UI[ui][KEYS.indexOf(k)+1];
+const TAF='https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/';
+const TAFSIRS='English:en-tafisr-ibn-kathir:Ibn Kathir|English:en-al-jalalayn:Al-Jalalayn|English:en-tafsir-al-mukhtasar:Al-Mukhtasar|Arabic:ar-tafsir-ibn-kathir:Ibn Kathir|Arabic:ar-tafsir-muyassar:Muyassar|Arabic:ar-tafseer-al-saddi:As-Saadi|Arabic:ar-tafsir-al-tabari:Al-Tabari|Kurdish:kurd-tafsir-rebar:Rebar|Kurdish:kurdish-mokhtasar:Mukhtasar|Urdu:tafseer-ibn-e-kaseer-urdu:Ibn Kathir|Bengali:bn-tafseer-ibn-e-kaseer:Ibn Kathir|Turkish:turkish-mokhtasar:Mukhtasar|Persian:persian-mokhtasar:Mukhtasar|Russian:russian-mokhtasar:Mukhtasar|French:french-mokhtasar:Mukhtasar|Spanish:spanish-mokhtasar:Mukhtasar|Indonesian:indonesian-mokhtasar:Mukhtasar|Italian:italian-mokhtasar:Mukhtasar|Chinese:chinese-mokhtasar:Mukhtasar|Japanese:japanese-mokhtasar:Mukhtasar|Hindi:hindi-mokhtasar:Mukhtasar|Tamil:tamil-mokhtasar:Mukhtasar|Telugu:telugu-mokhtasar:Mukhtasar|Malayalam:malayalam-mokhtasar:Mukhtasar|Assamese:assamese-mokhtasar:Mukhtasar|Sinhala:sinhalese-mokhtasar:Mukhtasar|Pashto:pashto-mokhtasar:Mukhtasar|Uzbek:uzbek-mokhtasar:Mukhtasar|Kyrgyz:kyrgyz-mokhtasar:Mukhtasar|Azerbaijani:azeri-mokhtasar:Mukhtasar|Uyghur:uyghur-mokhtasar:Mukhtasar|Bosnian:bosnian-mokhtasar:Mukhtasar|Serbian:serbian-mokhtasar:Mukhtasar|Albanian:sq-saadi:As-Saadi|Thai:thai-mokhtasar:Mukhtasar|Vietnamese:vietnamese-mokhtasar:Mukhtasar|Khmer:khmer-mokhtasar:Mukhtasar|Tagalog:tagalog-mokhtasar:Mukhtasar|Fulah:fulani-mokhtasar:Mukhtasar'
+.split('|').map(x=>{const [label,slug,name]=x.split(':');return {identifier:'t:'+slug,slug,label,name,type:'tafsir',direction:'auto',taf:true}});
+async function json(url){
+  let c=null;try{c=await caches.open('quran-data');const hit=await c.match(url);if(hit)return await hit.json()}catch(e){}
+  const r=await fetch(url);if(!r.ok)throw new Error(r.status);
+  const copy=r.clone(),data=await r.json();
+  try{if(c)await c.put(url,copy)}catch(e){}
+  return data;
+}
+function urls(s,info){
+  const a=`${API}/surah/${s}/editions/quran-uthmani,ar.alafasy${info.more||info.taf?'':','+info.identifier}`;
+  return [a,info.more?`${MORE}/editions/${info.identifier}/${s}.json`:info.taf?`${TAF}${info.slug}/${s}.json`:null];
+}
+async function load(s,info){
+  const [a,b]=urls(s,info);
+  const [main,extra]=await Promise.all([json(a),b?json(b):null]);
+  const [ar,au,own]=main.data;
+  let texts;
+  if(info.more)texts=ar.ayahs.map((x,i)=>extra.chapter[i].text);
+  else if(info.taf){const m=new Map((extra.ayahs||extra).map(x=>[Number(x.ayah),x.text]));texts=ar.ayahs.map(x=>m.get(x.numberInSurah)||'—')}
+  else texts=own.ayahs.map(x=>x.text);
+  return {ar,au,texts};
+}
+async function get(path){return (await json(API+path)).data}
+function langName(c){try{return new Intl.DisplayNames(['en'],{type:'language'}).of(c)}catch(e){return c}}
+function nativeName(c){try{return new Intl.DisplayNames([c],{type:'language'}).of(c)}catch(e){return c}}
+async function moreEditions(){
+  try{
+    return Object.values(await json(MORE+'/editions.json'))
+      .filter(e=>e.language!=='Arabic'&&!/-lad?\d*$/.test(e.name))
+      .map(e=>({identifier:e.name,label:e.language,name:e.author,type:'translation',direction:e.direction,more:true}));
+  }catch(e){return []}
+}
+function option(value,text){return new Option(text,value)}
+function fillEditions(){
+  const list=editions.filter(e=>e.label===$('lang').value);
+  $('edition').replaceChildren(...list.map(e=>option(e.identifier,t(e.type)+': '+e.name)));
+  const saved=store.get('edition')||'en.sahih';
+  const pick=[saved,'en.sahih'].find(x=>list.some(e=>e.identifier===x));
+  if(pick)$('edition').value=pick;
+}
+function div(cls,text){const d=document.createElement('div');d.className=cls;d.textContent=text;return d}
+async function show(){
+  const id=++request,s=$('surah').value,ed=$('edition').value;
+  store.set('surah',s);store.set('lang',$('lang').value);store.set('edition',ed);
+  $('out').textContent=t('loading');
+  try{
+    const info=editions.find(e=>e.identifier===ed);
+    const {ar,au,texts}=await load(s,info);
+    if(id!==request)return;
+    const dir=info.direction||'auto';
+    $('out').replaceChildren(...ar.ayahs.map((a,i)=>{
+      const box=div('ayah','');
+      const arabic=div('ar',a.text);arabic.dir='rtl';arabic.lang='ar';
+      const body=div('tr',texts[i]);body.dir=dir;
+      const player=document.createElement('audio');player.controls=true;player.preload='none';player.src=au.ayahs[i].audio;
+      player.onplay=()=>document.querySelectorAll('audio').forEach(x=>{if(x!==player)x.pause()});
+      const key=`${s}:${a.numberInSurah}`,mark=document.createElement('button');mark.className='mark';
+      const label=()=>mark.textContent=t(store.get('bookmark')===key?'bookmarked':'bookmark');
+      mark.onclick=()=>{store.set('bookmark',key);document.querySelectorAll('.mark').forEach(m=>m.textContent=t('bookmark'));label()};
+      label();box.id='a'+a.numberInSurah;
+      box.append(div('num',key),arabic,body,player,mark);
+      return box;
+    }));
+    scrollTo(0,0);filter();
+  }catch(e){if(id===request)fail()}
+}
+function filter(){
+  const q=$('find').value.trim().toLowerCase();
+  document.querySelectorAll('.ayah').forEach(b=>{
+    b.hidden=!!q&&!(/^\d+$/.test(q)?b.id==='a'+q:b.querySelector('.tr').textContent.toLowerCase().includes(q));
+  });
+}
+function goBookmark(){
+  const k=store.get('bookmark');if(!k)return;
+  const [s,n]=k.split(':');$('surah').value=s;$('find').value='';
+  show().then(()=>{const e=$('a'+n);if(e)e.scrollIntoView({block:'center'})});
+}
+function fail(){
+  const b=document.createElement('button');b.textContent=t('retry');b.onclick=()=>editions.length?show():init();
+  $('out').replaceChildren(div('',t('fail')),b);
+}
+async function init(){
+  try{
+    const [surahs,all,more]=await Promise.all([get('/surah'),get('/edition?format=text'),moreEditions()]);
+    editions=all.filter(e=>e.type==='translation'||e.type==='tafsir').map(e=>({...e,label:langName(e.language)})).concat(more,TAFSIRS);
+    $('surah').replaceChildren(...surahs.map(s=>option(s.number,`${s.number}. ${s.englishName} — ${s.name}`)));
+    const langs=[...new Set(editions.map(e=>e.label))].sort((a,b)=>a.localeCompare(b));
+    $('lang').replaceChildren(...langs.map(n=>option(n,n)));
+    $('surah').value=store.get('surah')||'1';
+    const l=store.get('lang');$('lang').value=langs.includes(l)?l:'English';
+    fillEditions();show();
+  }catch(e){fail()}
+}
+$('surah').onchange=show;
+$('lang').onchange=()=>{fillEditions();show()};
+$('edition').onchange=show;
+$('find').oninput=filter;
+$('go').onclick=goBookmark;
+function setUI(c){
+  ui=UI[c]?c:'en';store.set('ui',ui);$('ui').value=ui;
+  document.documentElement.lang=ui;document.documentElement.dir=['ar','ckb','fa','ur'].includes(ui)?'rtl':'ltr';
+  document.querySelectorAll('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));
+  $('find').placeholder=t('search');
+}
+function setTheme(v){document.documentElement.dataset.theme=v;store.set('theme',v)}
+let size=Number(store.get('size'))||1;
+function setSize(v){size=Math.min(1.8,Math.max(.8,v));document.documentElement.style.setProperty('--size',size);store.set('size',size)}
+async function save(all){
+  const info=editions.find(e=>e.identifier===$('edition').value);if(!info)return;
+  const s=Number($('surah').value),st=$('status');
+  $('save').disabled=$('saveAll').disabled=true;
+  try{
+    const c=await caches.open('quran-data');
+    for(const n of all?Array.from({length:114},(_,i)=>i+1):[s]){
+      st.textContent=t('saving')+(all?` ${n}/114`:'');
+      const {au}=await load(n,info);
+      for(const u of urls(n,info))if(u&&!await c.match(u))throw new Error('not stored');
+      if(all)await new Promise(f=>setTimeout(f,250));
+      else{
+        try{const a=await caches.open('quran-audio');for(const x of au.ayahs)if(!await a.match(x.audio))await a.add(x.audio)}
+        catch(e){st.textContent=t('noaudio');return}
+      }
+    }
+    st.textContent=t('saved');
+  }catch(e){st.textContent=t('savefail')}
+  finally{$('save').disabled=$('saveAll').disabled=false}
+}
+$('ui').replaceChildren(...Object.keys(UI).map(c=>option(c,UI[c][0])));
+$('ui').onchange=()=>{setUI($('ui').value);if(editions.length){fillEditions();show()}};
+$('theme').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+$('minus').onclick=()=>setSize(size-.1);$('plus').onclick=()=>setSize(size+.1);
+$('save').onclick=()=>save(false);$('saveAll').onclick=()=>save(true);
+let prompt_;addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt_=e;$('install').hidden=false});
+$('install').onclick=()=>{if(prompt_)prompt_.prompt();$('install').hidden=true};
+setUI(store.get('ui')||navigator.language.slice(0,2));
+setTheme(store.get('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+setSize(size);
+if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js');
+init();
+</script>
+</body>
+</html>
